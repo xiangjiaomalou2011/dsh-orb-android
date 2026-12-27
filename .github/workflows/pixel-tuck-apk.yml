@@ -1,0 +1,76 @@
+name: pixel-tuck-apk
+
+on:
+  push:
+    branches: [build/pixel-tuck-edge]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    if: contains(github.event.head_commit.message, '[build-apk]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: build/pixel-tuck-edge
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+      - name: Install Android SDK packages
+        run: |
+          set -e
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          command -v sdkmanager >/dev/null 2>&1 || export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" >/dev/null
+      - name: Apply the change
+        run: |
+          set -e
+          git apply --verbose tooling/pixel-tuck.patch
+          git apply --check --reverse tooling/pixel-tuck.patch
+          grep -n "pixelTucked" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt | head -5
+          grep -n "petOverlayTuck = true" app/lib/orb_features.dart
+      - name: Build APK
+        run: |
+          set -o pipefail
+          (
+            set -e
+            curl -sSL --retry 3 -o /tmp/official.apk https://github.com/mini-yifan/dsh-orb-android/releases/download/v0.2.1/dsh-orb-0.2.1-arm64.apk
+            unzip -q -o /tmp/official.apk 'assets/runtime/*' 'lib/arm64-v8a/libproot.so' 'lib/arm64-v8a/libproot-loader.so' 'lib/arm64-v8a/libtalloc.so' 'lib/arm64-v8a/libandroid-shmem.so' -d /tmp/off
+            mkdir -p runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs/arm64-v8a
+            cp -r /tmp/off/assets/runtime/. runtime/out/arm64-v8a/assets/runtime/
+            cp /tmp/off/lib/arm64-v8a/*.so runtime/out/arm64-v8a/jniLibs/arm64-v8a/
+            python3 -I tooling/check_runtime_bundle.py arm64
+            export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+            printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > app/android/local.properties
+            (cd app && flutter pub get --enforce-lockfile)
+            bash tooling/build-apk.sh --side --no-companion --no-star -f arm64
+            cp app/build/app/outputs/flutter-apk/app-arm64-release.apk /tmp/DSH-Orb-test-pixel-tuck.apk
+          ) 2>&1 | tee /tmp/build.log
+      - name: Publish APK release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pixel-tuck-build >/dev/null 2>&1 || gh release create pixel-tuck-build --prerelease --title "DSH Orb 测试包（像素宠物贴边收起）" --notes "自用测试包：宠物拖到屏幕边缘松手即收起半边；同时打开伙伴界面（缺模型素材）。并排安装，不覆盖官方版。"
+          gh release upload pixel-tuck-build /tmp/DSH-Orb-test-pixel-tuck.apk --clobber
+      - name: Record failure
+        if: failure()
+        run: |
+          tail -n 120 /tmp/build.log > BUILD_FAILED.txt || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD_FAILED.txt || true
+          git commit -m "chore: record apk build failure" || true
+          git push origin HEAD:build/pixel-tuck-edge || true
