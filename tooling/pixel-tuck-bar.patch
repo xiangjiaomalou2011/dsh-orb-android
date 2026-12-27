@@ -1,0 +1,122 @@
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+index c70104b..1151653 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+@@ -101,8 +101,8 @@ internal object PetOverlay {
+     private const val EDGE_DP = 8f
+     /** How close to the side a drop counts as 「贴边」 for the pixel pet, in dp. */
+     private const val EDGE_DROP_DP = 28f
+-    /** How much of the pixel pet stays on screen while tucked at the side, in dp. */
+-    private const val SLIVER_DP = 12f
++    /** The strip of the window that stays on screen while the pixel pet is tucked: the bar's room, in dp. */
++    private const val TUCK_STRIP_DP = 24f
+     /** Her float leans on the side this close: its window is already just what she draws. */
+     private const val HUG_DP = 2f
+     /** No touch and no bubble this long (she has dimmed by then), her float tucks half past the edge. */
+@@ -751,9 +751,11 @@ internal object PetOverlay {
+             val base = EdgeSnap.position(dock, v.reach, area, edge(v.context))
+             if (!pixelTucked) base
+             else {
+-                // Only a line of it stays on screen: the rest is past the edge, to be pulled out.
+-                val shift = (v.frame.width - v.context.dp(SLIVER_DP)).coerceAtLeast(v.frame.width / 2)
+-                WindowPos(if (dock.side == Side.LEFT) base.x - shift else base.x + shift, base.y)
++                // All of the pet is past the edge; only the strip with the bar stays on screen.
++                val strip = v.context.dp(TUCK_STRIP_DP)
++                val x = if (dock.side == Side.LEFT) base.x + strip - v.frame.width
++                else area.screenW - area.right - strip
++                WindowPos(x, base.y)
+             }
+         } else EdgeSnap.hug(dock, v.frame.width, v.frame.height, area, edge(v.context), v.context.dp(HUG_DP), tucking.tucked)
+ 
+@@ -805,6 +807,7 @@ internal object PetOverlay {
+     private fun untuckPixel(v: PetView, p: WindowManager.LayoutParams) {
+         if (!pixelTucked) return
+         pixelTucked = false
++        v.setTuckBar(false)
+         slideAnim?.cancel()
+         placeRest(v, p, dockedRest(v))
+         update(v, p)
+@@ -1424,6 +1427,7 @@ internal object PetOverlay {
+             // a tap brings her back. The pixel pet has no 「一直在」: it tucks only on that release.
+             if (v.companionGeometry == null) {
+                 pixelTucked = tucking.mode == TuckMode.EDGE && releasedAtSide(drop, v, area)
++                v.setTuckBar(pixelTucked, atLeft = dock.side == Side.RIGHT)
+             } else if (tucking.releaseTucks(companionResident) ||
+                 (companionResident && abs(velocityX) >= EdgeSnap.FLING_PX_PER_S)) {
+                 putAway()
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetView.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetView.kt
+index 2451491..c1b37d9 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetView.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetView.kt
+@@ -92,6 +92,21 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
+     var companionBounds = FramePx(0, 0, 0, 0)
+         private set
+ 
++    /**
++     * The pixel pet is tucked past the side and only this stands for it: a bar by the edge, like a
++     * navigation handle. Tapping it brings the pet back; the rest of the window is off screen.
++     */
++    private var tuckBar = false
++    private var tuckBarAtLeft = false
++
++    /** [atLeft]: the bar sits at the window's left edge (the side of the screen it is shown on). */
++    fun setTuckBar(on: Boolean, atLeft: Boolean = false) {
++        if (tuckBar == on && tuckBarAtLeft == atLeft) return
++        tuckBar = on
++        tuckBarAtLeft = atLeft
++        invalidate()
++    }
++
+     fun setCompanion(view: View, geometry: CompanionFloatGeometry) {
+         companionGeometry = geometry
+         companionBounds = geometry.whole
+@@ -203,6 +218,10 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
+ 
+     override fun onDraw(canvas: Canvas) {
+         if (companionGeometry != null) return
++        if (tuckBar) {
++            drawTuckBar(canvas)
++            return
++        }
+         val s = sprites ?: return
+         val a = anim ?: return
+         if (cell < 0) return
+@@ -229,6 +248,27 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
+         }
+     }
+ 
++    /** The bar a tucked pet leaves by the edge: a soft shadow and a rounded line. */
++    private fun drawTuckBar(canvas: Canvas) {
++        val d = resources.displayMetrics.density
++        val thick = 4f * d
++        val length = 44f * d
++        val margin = 10f * d
++        val cx = if (tuckBarAtLeft) margin + thick / 2 else width - margin - thick / 2
++        val top = (height - length) / 2
++        val half = thick / 2
++        val r = half
++        paint.alpha = 255
++        paint.isAntiAlias = true
++        paint.color = 0x33000000
++        canvas.drawRoundRect(
++            RectF(cx - half - d, top - d, cx + half + d, top + length + d), r + d, r + d, paint,
++        )
++        paint.color = 0xE6FFFFFF.toInt()
++        canvas.drawRoundRect(RectF(cx - half, top, cx + half, top + length), r, r, paint)
++        paint.isAntiAlias = false
++    }
++
+     private fun drawCell(canvas: Canvas, s: PetSprites.Loaded, a: PetAnimation, cell: Int, paint: Paint) {
+         val sheet = s.sheet(a) ?: return
+         val r = sheet.perLogical
+@@ -285,8 +325,8 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
+         when (event.actionMasked) {
+             MotionEvent.ACTION_DOWN -> {
+                 // Off the body (a thought cloud, the air over a jump): not the pet's, and the rest
+-                // of the gesture isn't either.
+-                if (!onBody(event.x, event.y)) return false
++                // of the gesture isn't either. A tucked pet is only its bar: all of it is the pet's.
++                if (!tuckBar && !onBody(event.x, event.y)) return false
+                 downX = event.rawX
+                 downY = event.rawY
+                 lastX = downX
