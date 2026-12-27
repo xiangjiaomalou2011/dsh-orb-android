@@ -1,0 +1,155 @@
+diff --git a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+index 42e8346..2a884cf 100644
+--- a/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
++++ b/app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+@@ -99,6 +99,8 @@ internal object PetOverlay {
+     private const val K_Y = "dockY"
+     private const val K_TUCK = "companionTuck"
+     private const val EDGE_DP = 8f
++    /** How close to the side a drop counts as 「贴边」 for the pixel pet, in dp. */
++    private const val EDGE_DROP_DP = 28f
+     /** Her float leans on the side this close: its window is already just what she draws. */
+     private const val HUG_DP = 2f
+     /** No touch and no bubble this long (she has dimmed by then), her float tucks half past the edge. */
+@@ -195,6 +197,8 @@ internal object PetOverlay {
+     private var companionDocked = false
+     /** Whether her float is half past the side it docks on ([tuck]). */
+     private val tucking = CompanionTuck(TUCK_AFTER_MS)
++    /** Whether the pixel pet leans half past its side (「贴边即收」 only: it has no idle tuck). */
++    private var pixelTucked = false
+     private var bubbleView: BubbleView? = null
+     private var bubbleId: String? = null
+     private var menuView: PetMenuView? = null
+@@ -740,17 +744,26 @@ internal object PetOverlay {
+      * for every frame it may play.
+      */
+     private fun dockedRest(v: PetView, area: SafeArea = safeArea()): WindowPos =
+-        if (v.companionGeometry == null) EdgeSnap.position(dock, v.reach, area, edge(v.context))
+-        else EdgeSnap.hug(dock, v.frame.width, v.frame.height, area, edge(v.context), v.context.dp(HUG_DP), tucking.tucked)
++        if (v.companionGeometry == null) {
++            // The pixel pet rests whole inside the margins, unless 「贴边即收」 put it half past.
++            val base = EdgeSnap.position(dock, v.reach, area, edge(v.context))
++            if (!pixelTucked) base
++            else {
++                val shift = v.frame.width / 2
++                WindowPos(if (dock.side == Side.LEFT) base.x - shift else base.x + shift, base.y)
++            }
++        } else EdgeSnap.hug(dock, v.frame.width, v.frame.height, area, edge(v.context), v.context.dp(HUG_DP), tucking.tucked)
+ 
+     /** Slides her float in or out of the edge as [CompanionTuck] says. */
+     private fun tuck(bubble: PetBubble?, t: Long) {
+         val v = petView ?: return
+         val p = petParams ?: return
+-        // The pixel pet (or her fallback to it) never tucks, and its place never depended on it.
++        // The pixel pet (or her fallback to it) has no idle tuck: only a drop at the edge in
++        // 「贴边即收」 puts it half past, and a bubble or another mode brings it back.
+         if (v.companionGeometry == null) {
+             tucking.tucked = false
+             tucking.letGo()
++            if (pixelTucked && (bubble != null || tucking.mode != TuckMode.EDGE)) untuckPixel(v, p)
+             return
+         }
+         val want = tucking.wanted(
+@@ -777,6 +790,23 @@ internal object PetOverlay {
+         update(v, p)
+     }
+ 
++    /** Whether the rest frame was put down against the side it docks on (「贴边即收」). */
++    private fun releasedAtSide(drop: WindowPos, v: PetView, area: SafeArea): Boolean {
++        val margin = edge(v.context)
++        val tol = v.context.dp(EDGE_DROP_DP)
++        return if (dock.side == Side.LEFT) drop.x <= EdgeSnap.minX(area, margin) + tol
++        else drop.x + v.pixelWidth >= EdgeSnap.maxX(area, v.pixelWidth, margin) - tol
++    }
++
++    /** The pixel pet back at its dock, whole: a touch, a bubble or another mode ends its tuck. */
++    private fun untuckPixel(v: PetView, p: WindowManager.LayoutParams) {
++        if (!pixelTucked) return
++        pixelTucked = false
++        slideAnim?.cancel()
++        placeRest(v, p, dockedRest(v))
++        update(v, p)
++    }
++
+     /**
+      * Put away by hand (a fling, 「收到边上」): the bubble she has up goes with her, else a reply
+      * still showing would keep her out (the menu and the drag only remove its window).
+@@ -1327,6 +1357,7 @@ internal object PetOverlay {
+             val offEdge = v.companionGeometry != null && (tucking.tucked || p.x < 0 || p.x + p.width > area.screenW)
+             slideAnim?.cancel()
+             tucking.letGo()
++            if (pixelTucked) untuckPixel(v, p)
+             if (offEdge) {
+                 tucking.tucked = false
+                 placeRest(v, p, dockedRest(v, area))
+@@ -1387,10 +1418,11 @@ internal object PetOverlay {
+             dock = if (v.companionGeometry == null) EdgeSnap.dockFor(drop, v.pixelWidth, v.reach, area, edge(v.context), velocityX)
+                 else EdgeSnap.dockFor(drop.x, drop.y, v.frame.width, v.frame.height, area, edge(v.context), velocityX)
+             // Flung at a side, or released there in 「贴边即收」, she tucks into it (hers in 「一直在」);
+-            // a tap brings her back.
+-            if (v.companionGeometry != null &&
+-                (tucking.releaseTucks(companionResident) ||
+-                    (companionResident && abs(velocityX) >= EdgeSnap.FLING_PX_PER_S))) {
++            // a tap brings her back. The pixel pet has no 「一直在」: it tucks only on that release.
++            if (v.companionGeometry == null) {
++                pixelTucked = tucking.mode == TuckMode.EDGE && releasedAtSide(drop, v, area)
++            } else if (tucking.releaseTucks(companionResident) ||
++                (companionResident && abs(velocityX) >= EdgeSnap.FLING_PX_PER_S)) {
+                 putAway()
+                 tucking.tucked = true
+             }
+@@ -1412,6 +1444,14 @@ internal object PetOverlay {
+         override fun onPoke(leftHalf: Boolean, x: Float, y: Float) {
+             if (!alive(ticket)) return
+             machine.onTouch(now())
++            // Tucked at the side, a tap only brings it back out (evaluate slides her out).
++            if (pixelTucked) {
++                val v = petView ?: return
++                val p = petParams ?: return
++                untuckPixel(v, p)
++                evaluate()
++                return
++            }
+             // Tucked away, a tap only brings her back out (evaluate slides her).
+             if (tucking.tucked) {
+                 tucking.letGo()
+diff --git a/app/lib/orb_features.dart b/app/lib/orb_features.dart
+index 255ec67..e9b1656 100644
+--- a/app/lib/orb_features.dart
++++ b/app/lib/orb_features.dart
+@@ -22,7 +22,10 @@ abstract final class OrbFeatures {
+   static const bool month1StarPrompt = false;
+ 
+   /// Full companion management drawer row and floating companion overlay option.
+-  static const bool companionFullAndFloat = false;
++  static const bool companionFullAndFloat = true;
++
++  /// 「贴边收起」: tuck the floating pet half past the side on a drop there.
++  static const bool petOverlayTuck = true;
+ 
+   /// Video wallpaper and launch audio customization.
+   static const bool videoWallpaper = false;
+diff --git a/app/lib/ui/pets/overlay_settings_tile.dart b/app/lib/ui/pets/overlay_settings_tile.dart
+index a5d71ef..dcead62 100644
+--- a/app/lib/ui/pets/overlay_settings_tile.dart
++++ b/app/lib/ui/pets/overlay_settings_tile.dart
+@@ -81,7 +81,8 @@ class _PetOverlaySettingsSectionState extends ConsumerState<PetOverlaySettingsSe
+         ),
+         if (OrbFeatures.companionFullAndFloat && on) const _OverlayRendererTile(),
+         if (OrbFeatures.companionFullAndFloat && on) const _OverlayFramingTile(),
+-        if (OrbFeatures.companionFullAndFloat && on) const _OverlayTuckTile(),
++        // 「贴边收起」 works for both: her float and the pixel pet (which only tucks on a drop).
++        if (on && OrbFeatures.petOverlayTuck) const _OverlayTuckTile(),
+         if (restricted)
+           SettingsTile(
+             title: l10n.botsPetSwitchDisabled,
+@@ -229,7 +230,7 @@ class _OverlayTuckTile extends ConsumerWidget {
+     final l10n = context.l10n;
+     final prefs = ref.watch(petPrefsProvider);
+     return ExpandReveal(
+-      open: prefs.overlayRenderer == PetOverlayRenderer.companion,
++      open: true,
+       child: SettingsSegmentTile<PetOverlayTuck>(
+         spot: Spots.petOverlayTuck,
+         subtitle: l10n.botsPetEdgeTuckHint,
+
