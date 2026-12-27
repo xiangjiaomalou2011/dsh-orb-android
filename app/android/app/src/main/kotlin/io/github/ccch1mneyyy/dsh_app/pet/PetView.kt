@@ -92,6 +92,21 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
     var companionBounds = FramePx(0, 0, 0, 0)
         private set
 
+    /**
+     * The pixel pet is tucked past the side and only this stands for it: a bar by the edge, like a
+     * navigation handle. Tapping it brings the pet back; the rest of the window is off screen.
+     */
+    private var tuckBar = false
+    private var tuckBarAtLeft = false
+
+    /** [atLeft]: the bar sits at the window's left edge (the side of the screen it is shown on). */
+    fun setTuckBar(on: Boolean, atLeft: Boolean = false) {
+        if (tuckBar == on && tuckBarAtLeft == atLeft) return
+        tuckBar = on
+        tuckBarAtLeft = atLeft
+        invalidate()
+    }
+
     fun setCompanion(view: View, geometry: CompanionFloatGeometry) {
         companionGeometry = geometry
         companionBounds = geometry.whole
@@ -203,6 +218,10 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
 
     override fun onDraw(canvas: Canvas) {
         if (companionGeometry != null) return
+        if (tuckBar) {
+            drawTuckBar(canvas)
+            return
+        }
         val s = sprites ?: return
         val a = anim ?: return
         if (cell < 0) return
@@ -227,6 +246,27 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
             }
             drawCell(canvas, s, a, cell, paint)
         }
+    }
+
+    /** The bar a tucked pet leaves by the edge: a soft shadow and a rounded line. */
+    private fun drawTuckBar(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val thick = 4f * d
+        val length = 44f * d
+        val margin = 10f * d
+        val cx = if (tuckBarAtLeft) margin + thick / 2 else width - margin - thick / 2
+        val top = (height - length) / 2
+        val half = thick / 2
+        val r = half
+        paint.alpha = 255
+        paint.isAntiAlias = true
+        paint.color = 0x33000000
+        canvas.drawRoundRect(
+            RectF(cx - half - d, top - d, cx + half + d, top + length + d), r + d, r + d, paint,
+        )
+        paint.color = 0xE6FFFFFF.toInt()
+        canvas.drawRoundRect(RectF(cx - half, top, cx + half, top + length), r, r, paint)
+        paint.isAntiAlias = false
     }
 
     private fun drawCell(canvas: Canvas, s: PetSprites.Loaded, a: PetAnimation, cell: Int, paint: Paint) {
@@ -285,8 +325,8 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Off the body (a thought cloud, the air over a jump): not the pet's, and the rest
-                // of the gesture isn't either.
-                if (!onBody(event.x, event.y)) return false
+                // of the gesture isn't either. A tucked pet is only its bar: all of it is the pet's.
+                if (!tuckBar && !onBody(event.x, event.y)) return false
                 downX = event.rawX
                 downY = event.rawY
                 lastX = downX

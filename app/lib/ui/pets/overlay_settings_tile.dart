@@ -81,7 +81,8 @@ class _PetOverlaySettingsSectionState extends ConsumerState<PetOverlaySettingsSe
         ),
         if (OrbFeatures.companionFullAndFloat && on) const _OverlayRendererTile(),
         if (OrbFeatures.companionFullAndFloat && on) const _OverlayFramingTile(),
-        if (OrbFeatures.companionFullAndFloat && on) const _OverlayTuckTile(),
+        // 「贴边收起」 works for both: her float and the pixel pet (which only tucks on a drop).
+        if (on && OrbFeatures.petOverlayTuck) const _OverlayTuckTile(),
         if (restricted)
           SettingsTile(
             title: l10n.botsPetSwitchDisabled,
@@ -229,7 +230,7 @@ class _OverlayTuckTile extends ConsumerWidget {
     final l10n = context.l10n;
     final prefs = ref.watch(petPrefsProvider);
     return ExpandReveal(
-      open: prefs.overlayRenderer == PetOverlayRenderer.companion,
+      open: true,
       child: SettingsSegmentTile<PetOverlayTuck>(
         spot: Spots.petOverlayTuck,
         subtitle: l10n.botsPetEdgeTuckHint,

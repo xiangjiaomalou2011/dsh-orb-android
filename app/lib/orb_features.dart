@@ -22,7 +22,10 @@ abstract final class OrbFeatures {
   static const bool month1StarPrompt = false;
 
   /// Full companion management drawer row and floating companion overlay option.
-  static const bool companionFullAndFloat = false;
+  static const bool companionFullAndFloat = true;
+
+  /// 「贴边收起」: tuck the floating pet half past the side on a drop there.
+  static const bool petOverlayTuck = true;
 
   /// Video wallpaper and launch audio customization.
   static const bool videoWallpaper = false;
