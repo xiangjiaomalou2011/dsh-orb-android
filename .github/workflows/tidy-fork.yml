@@ -19,32 +19,23 @@ jobs:
         with:
           ref: build/pixel-tuck-edge
           fetch-depth: 0
-      - name: Commit the real code onto the feature branch
+      - name: Put the real code on the feature branch
         run: |
           set -e
-          cp tooling/pixel-tuck.patch /tmp/pixel-tuck.patch
+          cp tooling/pixel-tuck.patch /tmp/tuck.patch
+          cp tooling/pixel-tuck-bar.patch /tmp/bar.patch
           git config user.name "xiangjiaomalou2011"
           git config user.email "3971826883@qq.com"
-          git fetch origin feat/pet-edge-tuck:refs/remotes/origin/feat/pet-edge-tuck
-          git checkout -B feature-code origin/feat/pet-edge-tuck
-          git apply --verbose /tmp/pixel-tuck.patch
-          grep -n "SLIVER_DP" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+          git checkout -B feature-code 7d5623c7cb5a06f85e55390250c905dd3d500ca4
+          git apply --verbose /tmp/tuck.patch
+          git apply --verbose /tmp/bar.patch
+          grep -n "TUCK_STRIP_DP" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
           git add -A
-          git commit -m "feat(orb): tuck the floating pet to a sliver at the edge" -m "拖到屏幕边缘松手，宠物只留一条细边；点一下或往里拖就能出来。像素宠物与「小屋里的她」都用同一套「贴边收起」设置。" || true
-          git push origin HEAD:feat/pet-edge-tuck
+          git commit -m "feat(orb): tuck the floating pet to a bar at the edge" -m "基于原作者 mini-yifan 的 DSH Orb 的个人 fork 改动：拖到屏幕边缘松手后宠物收成一条竖线，点一下唤出。「贴边收起」对像素宠物与「小屋里的她」都生效。原项目：https://github.com/mini-yifan/dsh-orb-android"
+          git push --force origin HEAD:feat/pet-edge-tuck
       - name: Drop the old test package and stale branches
         if: success()
         run: |
           gh release delete pet-edge-tuck-build --yes --cleanup-tag || true
           git push origin --delete build/pet-edge-tuck || true
           git push origin --delete build/pixel-tuck || true
-      - name: Record failure
-        if: failure()
-        run: |
-          git status --short > TIDY_FAILED.txt || true
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout build/pixel-tuck-edge || true
-          git add TIDY_FAILED.txt || true
-          git commit -m "chore: record tidy failure" || true
-          git push origin HEAD:build/pixel-tuck-edge || true

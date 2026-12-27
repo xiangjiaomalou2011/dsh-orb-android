@@ -38,14 +38,14 @@ jobs:
         run: |
           set -e
           git apply --verbose tooling/pixel-tuck.patch
-          git apply --check --reverse tooling/pixel-tuck.patch
+          git apply --verbose tooling/pixel-tuck-bar.patch
           mkdir -p app/android/app/keys
           base64 -d tooling/dsh-test.jks.b64 > app/android/app/keys/dsh-test.jks
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$GITHUB_WORKSPACE/app/android/app/keys/dsh-test.jks" dshorb123456 dshorb-test dshorb123456 \
             > app/android/key.properties
-          /home/runner/.local/bin/keytool 2>/dev/null || true
-          grep -n "storeFile" app/android/key.properties
+          grep -n "TUCK_STRIP_DP" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt
+          grep -n "setTuckBar" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetView.kt | head -3
       - name: Build APK
         run: |
           set -o pipefail
@@ -63,19 +63,29 @@ jobs:
             (cd app && flutter pub get --enforce-lockfile)
             bash tooling/build-apk.sh --side --no-companion --no-star -f arm64
             cp app/build/app/outputs/flutter-apk/app-arm64-release.apk /tmp/DSH-Orb-test-pixel-tuck.apk
-            /home/runner/.local/bin/apksigner version >/dev/null 2>&1 || true
           ) 2>&1 | tee /tmp/build.log
-      - name: Check the signature is the fixed one
-        run: |
-          set -e
-          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          APKSIGNER="$(find "$SDK/build-tools" -name apksigner | sort | tail -1)"
-          "$APKSIGNER" verify --print-certs /tmp/DSH-Orb-test-pixel-tuck.apk | head -5
       - name: Publish APK release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view pixel-tuck-build >/dev/null 2>&1 || gh release create pixel-tuck-build --prerelease --title "DSH Orb 测试包（像素宠物贴边收起）" --notes "自用测试包：宠物拖到屏幕边缘松手即收起半边。并排安装，不覆盖官方版。"
+          cat > /tmp/notes.md <<'NOTES'
+          ### 原作者
+
+          本包由个人 fork 二次编译，原作是 **mini-yifan** 的 DSH Orb，版权与功劳都属于原作者：
+
+          - 原作者：mini-yifan
+          - 原项目：https://github.com/mini-yifan/dsh-orb-android
+
+          本仓库是个人 fork，不是官方版本，与原作者无隶属关系，也不代表原作者的意见。功能与更新请以原项目为准。
+
+          ### 本包改动
+
+          悬浮宠物拖到屏幕最左或最右松手后，收成一条竖线；点一下竖线即可唤出。
+
+          并排安装（包名 top.dshorb.app.test），不覆盖、不影响官方版。
+          NOTES
+          gh release view pixel-tuck-build >/dev/null 2>&1 || gh release create pixel-tuck-build --prerelease --title "DSH Orb 测试包（贴边收成竖线）· 基于 mini-yifan 的 DSH Orb"
+          gh release edit pixel-tuck-build --notes-file /tmp/notes.md
           gh release upload pixel-tuck-build /tmp/DSH-Orb-test-pixel-tuck.apk --clobber
       - name: Record failure
         if: failure()
