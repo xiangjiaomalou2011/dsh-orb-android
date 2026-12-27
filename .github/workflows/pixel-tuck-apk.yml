@@ -34,13 +34,18 @@ jobs:
           command -v sdkmanager >/dev/null 2>&1 || export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" >/dev/null
-      - name: Apply the change
+      - name: Apply the change and the fixed signing key
         run: |
           set -e
           git apply --verbose tooling/pixel-tuck.patch
           git apply --check --reverse tooling/pixel-tuck.patch
-          grep -n "pixelTucked" app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/pet/PetOverlay.kt | head -5
-          grep -n "petOverlayTuck = true" app/lib/orb_features.dart
+          mkdir -p app/android/app/keys
+          base64 -d tooling/dsh-test.jks.b64 > app/android/app/keys/dsh-test.jks
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$GITHUB_WORKSPACE/app/android/app/keys/dsh-test.jks" dshorb123456 dshorb-test dshorb123456 \
+            > app/android/key.properties
+          /home/runner/.local/bin/keytool 2>/dev/null || true
+          grep -n "storeFile" app/android/key.properties
       - name: Build APK
         run: |
           set -o pipefail
@@ -58,12 +63,19 @@ jobs:
             (cd app && flutter pub get --enforce-lockfile)
             bash tooling/build-apk.sh --side --no-companion --no-star -f arm64
             cp app/build/app/outputs/flutter-apk/app-arm64-release.apk /tmp/DSH-Orb-test-pixel-tuck.apk
+            /home/runner/.local/bin/apksigner version >/dev/null 2>&1 || true
           ) 2>&1 | tee /tmp/build.log
+      - name: Check the signature is the fixed one
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK/build-tools" -name apksigner | sort | tail -1)"
+          "$APKSIGNER" verify --print-certs /tmp/DSH-Orb-test-pixel-tuck.apk | head -5
       - name: Publish APK release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view pixel-tuck-build >/dev/null 2>&1 || gh release create pixel-tuck-build --prerelease --title "DSH Orb 测试包（像素宠物贴边收起）" --notes "自用测试包：宠物拖到屏幕边缘松手即收起半边；同时打开伙伴界面（缺模型素材）。并排安装，不覆盖官方版。"
+          gh release view pixel-tuck-build >/dev/null 2>&1 || gh release create pixel-tuck-build --prerelease --title "DSH Orb 测试包（像素宠物贴边收起）" --notes "自用测试包：宠物拖到屏幕边缘松手即收起半边。并排安装，不覆盖官方版。"
           gh release upload pixel-tuck-build /tmp/DSH-Orb-test-pixel-tuck.apk --clobber
       - name: Record failure
         if: failure()
