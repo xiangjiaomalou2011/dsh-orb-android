@@ -79,7 +79,7 @@ jobs:
           chmod +x android/gradlew
 
       - name: Build arm64 APK
-        run: tooling/build-apk.sh --side --no-companion --no-star
+        run: bash tooling/build-apk.sh --side --no-companion --no-star
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
