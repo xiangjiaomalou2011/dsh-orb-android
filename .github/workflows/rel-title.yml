@@ -18,25 +18,42 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: build/pixel-tuck-edge
-      - name: Rename the test release and keep the credit up front
+      - name: Set the release title, notes and the repo description
         run: |
+          set -e
           cat > /tmp/notes.md <<'NOTES'
           ### 原作者
 
-          本包由个人 fork 二次编译，原作是 **mini-yifan** 的 DSH Orb，版权与功劳都属于原作者：
+          本包基于 **mini-yifan** 的 DSH Orb 二次编译，原作版权与功劳都属于原作者：
 
           - 原作者：mini-yifan
           - 原项目：https://github.com/mini-yifan/dsh-orb-android
 
-          本仓库是个人 fork，不是官方版本，与原作者无隶属关系，也不代表原作者的意见。功能与更新请以原项目为准。
+          本仓库是个人自用 fork，非官方版本，与原作者无隶属关系，不代表原作者意见；原项目的功能与更新请以原项目为准。
 
-          ### 本包改动
+          ### 谁改的
 
-          悬浮宠物拖到屏幕最左或最右松手后，收成一条竖线；点一下竖线即可唤出。
+          改动：**香蕉马喽**（GitHub：[@xiangjiaomalou2011](https://github.com/xiangjiaomalou2011)），仅供自己设备使用。
 
-          并排安装（包名 top.dshorb.app.test），不覆盖、不影响官方版。安装前卸载旧测试包。
+          ### 这个包改了什么
+
+          悬浮宠物（像素宠物、「小屋里的她」）拖到屏幕最左或最右松手，宠物整个退到屏幕外，只留一条白色小竖线；点一下竖线，宠物滑出来。
+
+          ### 怎么弄的
+
+          1. 设置项：`app/lib/ui/pets/overlay_settings_tile.dart` 把「贴边收起」对像素宠物也放出来（之前只给她的悬浮窗），后端沿用 `PetOverlayTuck` 偏好，三档：静置 30 秒 / 贴边即收 / 不自动。
+          2. 松手判定：`PetOverlay.kt` 在 `onDragEnd` 比落点与边缘的距离（28dp 容差），命中且模式为「贴边即收」就把 `pixelTucked` 置真，并把窗口整块推到屏幕外，只留 24dp 宽的条带（`TUCK_STRIP_DP`）。
+          3. 那条线：`PetView.kt` 新增 `tuckBar` 状态与 `drawTuckBar()`，Canvas 画 4dp 粗 / 44dp 长 / 圆角、白色半透（`0xE6FFFFFF`）的小竖条，外加一层 `0x33000000` 投影；收起时只画这条线，不画宠物帧。
+          4. 唤出：点竖线 → `onPoke` 调 `untuckPixel()` 把窗口放回贴边位置并 `evaluate()` 滑出；触控命中改成收起状态下整窗可点（`if (!tuckBar && !onBody(...))`）。
+          5. 像素宠物原本不走「一直在」那套自动收，所以只在「贴边即收」+ 落点贴边时生效，气泡或换模式会把它拉回来。
+
+          ### 安装
+
+          并排安装（包名 `top.dshorb.app.test`），不覆盖、不影响官方版。与上一测试包同签名，可直接覆盖升级。
           NOTES
           gh release edit pixel-tuck-build \
-            --title "DSH Orb 测试包（贴边收成竖线）· 基于 mini-yifan 的 DSH Orb" \
+            --title "DSH Orb 测试包（贴边收成竖线）· 原作者 mini-yifan / 改动：香蕉马喽" \
             --notes-file /tmp/notes.md
-          gh release view pixel-tuck-build --json name,assets --jq '.name, (.assets[] | "\(.name) \(.size)")'
+          gh repo edit xiangjiaomalou2011/dsh-orb-android \
+            --description "个人自用 fork：DSH Orb 悬浮宠物贴边收成一条竖线（原作者 mini-yifan，改动：香蕉马喽）"
+          gh release view pixel-tuck-build --json name,assets --jq '.name'
