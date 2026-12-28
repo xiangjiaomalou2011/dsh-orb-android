@@ -26,6 +26,16 @@ enum PetOverlayRenderer {
   static PetOverlayRenderer fromName(String? value) => values.asNameMap()[value] ?? pixel;
 }
 
+/// How the floating pixel pet gets out of the way: never, after 30 s idle,
+/// or immediately when dropped at a screen edge.
+enum PetOverlayTuck {
+  never,
+  auto,
+  drop;
+
+  static PetOverlayTuck fromName(String? value) => values.asNameMap()[value] ?? auto;
+}
+
 /// 「取景」 for the companion in the overlay, as the stage reads `floatZoom`
 /// and `floatY` (app/assets/companion/stage.js): her model stands 2 tall
 /// around 0, the camera looks at `y` and magnifies by `zoom`.
@@ -60,6 +70,7 @@ class PetPrefs {
     this.overlayRenderer = PetOverlayRenderer.pixel,
     this.floatZoom = 0.9,
     this.floatY = 0,
+    this.overlayTuck = PetOverlayTuck.auto,
     this.loaded = false,
   });
 
@@ -90,6 +101,7 @@ class PetPrefs {
   final PetOverlayRenderer overlayRenderer;
   final double floatZoom;
   final double floatY;
+  final PetOverlayTuck overlayTuck;
   final bool loaded;
 
   bool get enabled => packId != noPetId;
@@ -108,6 +120,7 @@ class PetPrefs {
     PetOverlayRenderer? overlayRenderer,
     double? floatZoom,
     double? floatY,
+    PetOverlayTuck? overlayTuck,
     bool? loaded,
   }) => PetPrefs(
     packId: packId ?? this.packId,
@@ -120,6 +133,7 @@ class PetPrefs {
     overlayRenderer: overlayRenderer ?? this.overlayRenderer,
     floatZoom: floatZoom ?? this.floatZoom,
     floatY: floatY ?? this.floatY,
+    overlayTuck: overlayTuck ?? this.overlayTuck,
     loaded: loaded ?? this.loaded,
   );
 
@@ -136,11 +150,12 @@ class PetPrefs {
       other.overlayRenderer == overlayRenderer &&
       other.floatZoom == floatZoom &&
       other.floatY == floatY &&
+      other.overlayTuck == overlayTuck &&
       other.loaded == loaded;
 
   @override
   int get hashCode => Object.hash(packId, packExplicit, size, customHeight, quiet, position, hiddenUntil,
-      overlayRenderer, floatZoom, floatY, loaded);
+      overlayRenderer, floatZoom, floatY, overlayTuck, loaded);
 }
 
 class PetPrefsController extends Notifier<PetPrefs> {
@@ -153,6 +168,7 @@ class PetPrefsController extends Notifier<PetPrefs> {
     hidden: 'pet.hidden_until',
     renderer: 'pet.overlay_renderer',
     framing: 'pet.overlay_framing',
+    tuck: 'pet.overlay_tuck',
   );
 
   late Future<void> _loaded;
@@ -209,6 +225,7 @@ class PetPrefsController extends Notifier<PetPrefs> {
         overlayRenderer: PetOverlayRenderer.fromName(prefs.getString(keys.renderer)),
         floatZoom: zoom,
         floatY: y,
+        overlayTuck: PetOverlayTuck.fromName(prefs.getString(keys.tuck)),
         loaded: true,
       );
     } catch (_) {
@@ -263,6 +280,9 @@ class PetPrefsController extends Notifier<PetPrefs> {
   Future<void> setQuiet(bool v) => _save((s) => s.copyWith(quiet: v), (p) => p.setBool(keys.quiet, v));
   Future<void> setOverlayRenderer(PetOverlayRenderer value) =>
       _save((s) => s.copyWith(overlayRenderer: value), (p) => p.setString(keys.renderer, value.name));
+
+  Future<void> setOverlayTuck(PetOverlayTuck value) =>
+      _save((s) => s.copyWith(overlayTuck: value), (p) => p.setString(keys.tuck, value.name));
 
   /// Model-relative framing, kept together in one preference. The default is
   /// full-body; it does not inherit the room's camera or gestures.

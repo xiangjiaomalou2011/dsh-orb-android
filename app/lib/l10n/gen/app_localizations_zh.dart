@@ -2948,6 +2948,21 @@ class L10nZh extends L10n {
   String get botsPetOverlayFramingHint => '换取景会重新加载她';
 
   @override
+  String get botsPetOverlayTuck => '贴边收起';
+
+  @override
+  String get botsPetOverlayTuckNever => '不自动';
+
+  @override
+  String get botsPetOverlayTuckAuto => '静置收起';
+
+  @override
+  String get botsPetOverlayTuckDrop => '贴边即收';
+
+  @override
+  String get botsPetOverlayTuckHint => '静置 30 秒自动收起成贴边细条；贴边即收在拖到屏幕边缘松手时立刻收起；不自动时仍可快速甩到边上收起';
+
+  @override
   String get botsPetSwitchDisabled => '开关点不动';
 
   @override

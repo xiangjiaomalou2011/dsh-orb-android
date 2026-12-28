@@ -22,7 +22,7 @@ import io.github.ccch1mneyyy.dsh_app.notify.LiveActivity
  *   conversation's live status for the floating strip;
  * - `reloadPack {id}`: a brought pet's files changed (imported again, removed); the overlay and the
  *   live activity's portrait read it again;
- * - `setEnabled {enabled}`, `setAlwaysShow {on}`, `unsnooze` → status;
+ * - `setEnabled {enabled}`, `setAlwaysShow {on}`, `setOverlayTuck {mode}`, `unsnooze` → status;
  * - `status` → status; `permissionStatus` → status after adding a test window (the real check);
  * - `requestPermission` → bool: opens 「显示在其他应用上层」 for this app;
  * - `openAppDetails` → bool: the app's system info page (restricted settings, vendor switches).
@@ -148,6 +148,7 @@ class PetOverlayPlugin : FlutterPlugin, ActivityAware {
             }
             "setEnabled" -> result.success(PetOverlay.setEnabled(call.argument<Boolean>("enabled") == true))
             "setAlwaysShow" -> result.success(PetOverlay.setAlwaysShow(call.argument<Boolean>("on") == true))
+            "setOverlayTuck" -> result.success(PetOverlay.setTuck(call.argument<String>("mode")))
             "unsnooze" -> result.success(PetOverlay.unsnooze())
             "status" -> result.success(PetOverlay.status())
             "permissionStatus" -> result.success(PetOverlay.permissionStatus())

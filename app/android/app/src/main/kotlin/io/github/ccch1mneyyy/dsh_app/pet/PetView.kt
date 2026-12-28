@@ -66,9 +66,33 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
     private val paint = Paint().apply { isFilterBitmap = false; isAntiAlias = false; isDither = false }
     private val src = Rect()
     private val dst = RectF()
+    private val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private var sprites: PetSprites.Loaded? = null
     private var anim: PetAnimation? = null
     private var cell = -1
+
+    /** The edge handle drawn while the pet is tucked; null while the pet itself shows. */
+    private data class Sliver(val side: Side, val pillW: Int, val pillH: Int)
+    private var sliver: Sliver? = null
+    val isSliver: Boolean get() = sliver != null
+
+    /** Switches the window to a slim edge handle: [windowW]×[windowH] px, the pill [pillW]×[pillH]. */
+    fun setSliver(side: Side, windowW: Int, windowH: Int, pillW: Int, pillH: Int) {
+        sliver = Sliver(side, pillW, pillH)
+        frame = FramePx(0, 0, windowW, windowH)
+        anim = null
+        fromAnim = null
+        requestLayout()
+        invalidate()
+    }
+
+    /** Back to the pet's own frames. */
+    fun clearSliver() {
+        if (sliver == null) return
+        sliver = null
+        invalidate()
+    }
 
     /** Whether an animation change may crossfade: the overlay's motion policy (reduce motion, paused). */
     var blends = true
@@ -158,7 +182,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
      * returns false). Redraws only when the cell actually changes.
      */
     fun show(animation: PetAnimation, frameIndex: Int): Boolean {
-        if (companionGeometry != null) return false
+        if (companionGeometry != null || sliver != null) return false
         val s = sprites ?: return false
         if (s.sheet(animation) == null) return false
         val c = animation.frames.getOrNull(frameIndex)?.cell ?: return false
@@ -202,6 +226,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
     override fun onInterceptTouchEvent(event: MotionEvent) = true
 
     override fun onDraw(canvas: Canvas) {
+        sliver?.let { drawSliver(canvas, it); return }
         if (companionGeometry != null) return
         val s = sprites ?: return
         val a = anim ?: return
@@ -227,6 +252,25 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
             }
             drawCell(canvas, s, a, cell, paint)
         }
+    }
+
+    private fun drawSliver(canvas: Canvas, s: Sliver) {
+        val palette = OverlayPalette.of(context)
+        val pw = s.pillW.toFloat()
+        val ph = s.pillH.toFloat().coerceAtMost(height.toFloat())
+        val left = if (s.side == Side.LEFT) 0f else width - pw
+        val top = (height - ph) / 2f
+        val radius = pw / 2f
+        val rect = RectF(left, top, left + pw, top + ph)
+        pillFill.color = palette.fill
+        canvas.drawRoundRect(rect, radius, radius, pillFill)
+        val stroke = context.dp(1f).coerceAtLeast(1).toFloat()
+        pillStroke.color = palette.stroke
+        pillStroke.strokeWidth = stroke
+        val inset = stroke / 2f
+        val inner = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+        val innerRadius = (radius - inset).coerceAtLeast(0f)
+        canvas.drawRoundRect(inner, innerRadius, innerRadius, pillStroke)
     }
 
     private fun drawCell(canvas: Canvas, s: PetSprites.Loaded, a: PetAnimation, cell: Int, paint: Paint) {
@@ -264,6 +308,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
     private var dragging = false
     private var longPressed = false
     private var touching = false
+    private var sliverMoved = false
     private var lastX = 0f
     private var lastY = 0f
     private var tracker: VelocityTracker? = null
@@ -294,9 +339,10 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
                 touching = true
                 dragging = false
                 longPressed = false
+                sliverMoved = false
                 tracker?.recycle()
                 tracker = VelocityTracker.obtain().also { it.addMovement(event) }
-                postDelayed(longPress, longPressMs)
+                if (sliver == null) postDelayed(longPress, longPressMs)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!touching) return true
@@ -305,6 +351,13 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
                 tracker?.addMovement(event)
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
+                if (sliver != null) {
+                    if (!sliverMoved && (abs(dx) > slop || abs(dy) > slop)) {
+                        sliverMoved = true
+                        taps.clear()
+                    }
+                    return true
+                }
                 if (!dragging && !longPressed && (abs(dx) > slop || abs(dy) > slop)) {
                     dragging = true
                     taps.clear()
@@ -318,6 +371,11 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
                 if (!touching) return true
                 removeCallbacks(longPress)
                 tracker?.addMovement(event)
+                if (sliver != null) {
+                    if (!sliverMoved) listener.onPoke(false, 0.5f, 0.5f)
+                    reset()
+                    return true
+                }
                 when {
                     longPressed -> listener.onMenuEnd(event.rawX, event.rawY, false)
                     dragging -> listener.onDragEnd(velocity())
@@ -344,6 +402,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
 
     /** Whether ([x], [y]) in the view is on the shown animation's body, or anywhere before any is shown. */
     private fun onBody(x: Float, y: Float): Boolean {
+        if (sliver != null) return true
         val f = sprites?.frames ?: return true
         return f.hit(anim).contains(x + frame.left, y + frame.top)
     }
@@ -370,6 +429,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
         touching = false
         longPressed = false
         dragging = false
+        sliverMoved = false
         tracker?.recycle()
         tracker = null
     }

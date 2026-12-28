@@ -1,0 +1,126 @@
+name: Build Sliver APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-sliver-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  GRADLE_VERSION: 9.3.1
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Stage runtime from upstream release
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/orb-orig.apk https://github.com/mini-yifan/dsh-orb-android/releases/download/v0.2.1/dsh-orb-0.2.1-arm64.apk
+          mkdir -p runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs/arm64-v8a runtime/out-tawcroot/jniLibs/arm64-v8a
+          unzip -q -o /tmp/orb-orig.apk 'assets/runtime/*' 'lib/arm64-v8a/libproot.so' 'lib/arm64-v8a/libproot-loader.so' 'lib/arm64-v8a/libtalloc.so' 'lib/arm64-v8a/libandroid-shmem.so' 'lib/arm64-v8a/libtawcroot.so' -d /tmp/orb-runtime
+          cp -r /tmp/orb-runtime/assets/runtime/. runtime/out/arm64-v8a/assets/runtime/
+          for lib in libproot.so libproot-loader.so libtalloc.so libandroid-shmem.so; do
+            cp "/tmp/orb-runtime/lib/arm64-v8a/$lib" "runtime/out/arm64-v8a/jniLibs/arm64-v8a/$lib"
+          done
+          cp /tmp/orb-runtime/lib/arm64-v8a/libtawcroot.so runtime/out-tawcroot/jniLibs/arm64-v8a/libtawcroot.so
+
+      - name: Ensure fork update key
+        run: |
+          set -euo pipefail
+          if [ ! -f app/android/sliver.keystore ]; then
+            keytool -genkeypair -keystore app/android/sliver.keystore -alias sliver -keyalg RSA -keysize 2048 -validity 10000 -storepass sliverpass -keypass sliverpass -dname "CN=DSH Orb Sliver, O=Open Source, C=CN"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/android/sliver.keystore
+            git commit -m "chore: add fork update signing key [skip ci]"
+            git push origin HEAD:main
+          fi
+          cat > app/android/key.properties <<EOF
+          storeFile=$GITHUB_WORKSPACE/app/android/sliver.keystore
+          storePassword=sliverpass
+          keyAlias=sliver
+          keyPassword=sliverpass
+          EOF
+
+      - name: Flutter dependencies and l10n
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          python3 tool/l10n_merge.py
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+          printf '#!/bin/sh\nexec gradle "$@"\n' > android/gradlew
+          chmod +x android/gradlew
+
+      - name: Build arm64 APK
+        run: tooling/build-apk.sh --side --no-companion --no-star
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-orb-sliver-arm64
+          path: app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          if-no-files-found: error
+
+      - name: Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
+          mkdir -p dist
+          apk="dist/dsh-go-$version-arm64.apk"
+          cp app/build/app/outputs/flutter-apk/app-arm64-release.apk "$apk"
+          size=$(stat -c%s "$apk")
+          sha=$(sha256sum "$apk" | awk '{print $1}')
+          printf '%s  %s\n' "$sha" "dsh-go-$version-arm64.apk" > dist/SHA256SUMS
+          VERSION="$version" TAG="${GITHUB_REF_NAME}" SIZE="$size" SHA="$sha" python3 - <<'PY'
+          import json, os
+          v = os.environ['VERSION']
+          doc = {
+              'schema': 1,
+              'version': v,
+              'tag': os.environ['TAG'],
+              'title': f'DSH Orb Sliver {v}',
+              'notes': 'DSH Orb Sliver: edge-tucking floating pet with symmetric left/right docking and smooth expand/collapse.',
+              'assets': {
+                  'arm64': {
+                      'name': f'dsh-go-{v}-arm64.apk',
+                      'size': int(os.environ['SIZE']),
+                      'sha256': os.environ['SHA'],
+                  },
+              },
+          }
+          with open('dist/update.json', 'w', encoding='utf-8') as f:
+              json.dump(doc, f, ensure_ascii=False, indent=2)
+          PY
+          gh release create "${GITHUB_REF_NAME}" "$apk" dist/update.json dist/SHA256SUMS \
+            --title "DSH Orb Sliver $version" \
+            --notes "开源 Fork：悬浮宠物贴边收起成细条，左右贴边对称，展开/收起平滑动画。"

@@ -3137,6 +3137,21 @@ class L10nEn extends L10n {
   String get botsPetOverlayFramingHint => 'Changing the framing reloads the character';
 
   @override
+  String get botsPetOverlayTuck => 'Edge tuck';
+
+  @override
+  String get botsPetOverlayTuckNever => 'Never';
+
+  @override
+  String get botsPetOverlayTuckAuto => 'After 30 s';
+
+  @override
+  String get botsPetOverlayTuckDrop => 'On drop';
+
+  @override
+  String get botsPetOverlayTuckHint => 'After 30 s idle the pet tucks into a slim edge handle. On drop tucks it right away when released at a screen edge. Never still lets you fling it to an edge to tuck.';
+
+  @override
   String get botsPetSwitchDisabled => 'Switch disabled';
 
   @override

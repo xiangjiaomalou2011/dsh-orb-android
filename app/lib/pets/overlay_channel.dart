@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'pet_prefs.dart';
 import 'pet_state.dart';
 
 /// What the overlay may use to draw over other apps.
@@ -350,6 +351,9 @@ class PetOverlayChannel {
 
   Future<PetOverlayStatus> setAlwaysShow(bool on) => _call('setAlwaysShow', {'on': on});
 
+  /// How the floating pixel pet tucks into an edge handle.
+  Future<PetOverlayStatus> setOverlayTuck(PetOverlayTuck mode) => _call('setOverlayTuck', {'mode': mode.name});
+
   /// Ends 「今天不再显示」.
   Future<PetOverlayStatus> unsnooze() => _call('unsnooze');
 
@@ -515,6 +519,8 @@ class PetOverlayController extends Notifier<PetOverlayStatus> {
   }
 
   Future<void> setAlwaysShow(bool on) async => _set(await _channel.setAlwaysShow(on));
+
+  Future<void> setOverlayTuck(PetOverlayTuck mode) async => _set(await _channel.setOverlayTuck(mode));
 
   Future<void> unsnooze() async => _set(await _channel.unsnooze());
 

@@ -81,6 +81,7 @@ class _PetOverlaySettingsSectionState extends ConsumerState<PetOverlaySettingsSe
         ),
         if (OrbFeatures.companionFullAndFloat && on) const _OverlayRendererTile(),
         if (OrbFeatures.companionFullAndFloat && on) const _OverlayFramingTile(),
+        if (on) const _OverlayTuckTile(),
         if (restricted)
           SettingsTile(
             title: l10n.botsPetSwitchDisabled,
@@ -188,6 +189,34 @@ class _OverlayRendererTile extends ConsumerWidget {
       onChanged: selected || available
           ? (value) => unawaited(ref.read(petPrefsProvider.notifier).setOverlayRenderer(value))
           : null,
+    );
+  }
+}
+
+/// 「贴边收起」: how the pixel pet gets out of the way on an edge.
+class _OverlayTuckTile extends ConsumerWidget {
+  const _OverlayTuckTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final prefs = ref.watch(petPrefsProvider);
+    return ExpandReveal(
+      open: prefs.overlayRenderer == PetOverlayRenderer.pixel,
+      child: SettingsSegmentTile<PetOverlayTuck>(
+        title: l10n.botsPetOverlayTuck,
+        subtitle: l10n.botsPetOverlayTuckHint,
+        segments: [
+          PillSegment(PetOverlayTuck.never, l10n.botsPetOverlayTuckNever),
+          PillSegment(PetOverlayTuck.auto, l10n.botsPetOverlayTuckAuto),
+          PillSegment(PetOverlayTuck.drop, l10n.botsPetOverlayTuckDrop),
+        ],
+        selected: prefs.overlayTuck,
+        onChanged: (mode) {
+          unawaited(ref.read(petPrefsProvider.notifier).setOverlayTuck(mode));
+          unawaited(ref.read(petOverlayProvider.notifier).setOverlayTuck(mode));
+        },
+      ),
     );
   }
 }

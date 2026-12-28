@@ -5474,6 +5474,36 @@ abstract class L10n {
   /// **'换取景会重新加载她'**
   String get botsPetOverlayFramingHint;
 
+  /// No description provided for @botsPetOverlayTuck.
+  ///
+  /// In zh, this message translates to:
+  /// **'贴边收起'**
+  String get botsPetOverlayTuck;
+
+  /// No description provided for @botsPetOverlayTuckNever.
+  ///
+  /// In zh, this message translates to:
+  /// **'不自动'**
+  String get botsPetOverlayTuckNever;
+
+  /// No description provided for @botsPetOverlayTuckAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'静置收起'**
+  String get botsPetOverlayTuckAuto;
+
+  /// No description provided for @botsPetOverlayTuckDrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'贴边即收'**
+  String get botsPetOverlayTuckDrop;
+
+  /// No description provided for @botsPetOverlayTuckHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'静置 30 秒自动收起成贴边细条；贴边即收在拖到屏幕边缘松手时立刻收起；不自动时仍可快速甩到边上收起'**
+  String get botsPetOverlayTuckHint;
+
   /// No description provided for @botsPetSwitchDisabled.
   ///
   /// In zh, this message translates to:

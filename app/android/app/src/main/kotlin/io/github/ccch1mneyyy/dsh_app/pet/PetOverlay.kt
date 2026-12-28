@@ -97,11 +97,27 @@ internal object PetOverlay {
     private const val TAP_HINTS = 3
     private const val K_SIDE = "dockSide"
     private const val K_Y = "dockY"
+    private const val K_TUCK = "tuckMode"
     private const val EDGE_DP = 8f
     /** Her float leans on the side this close: its window is already just what she draws. */
     private const val HUG_DP = 2f
     /** No touch and no bubble this long (she has dimmed by then), her float tucks half past the edge. */
     private const val TUCK_AFTER_MS = 30_000L
+    /** The tucked pixel pet's edge handle: a slim pill whose outer edge sits this far from the safe edge. */
+    private const val SLIVER_W_DP = 24f
+    private const val SLIVER_H_DP = 64f
+    private const val SLIVER_PILL_W_DP = 5f
+    private const val SLIVER_PILL_H_DP = 48f
+    private const val SLIVER_EDGE_DP = 1f
+
+    /** How the floating pixel pet tucks into an edge handle (Dart's `PetOverlayTuck`). */
+    private enum class PixelTuck(val wire: String) {
+        NEVER("never"), AUTO("auto"), DROP("drop");
+
+        companion object {
+            fun fromWire(value: String?): PixelTuck = entries.firstOrNull { it.wire == value } ?: AUTO
+        }
+    }
     /** Her menu's 「隐藏一小时」. */
     private const val HIDE_MS = 60 * 60_000L
     private const val POLL_MS = 2_000L
@@ -208,6 +224,10 @@ internal object PetOverlay {
     private var dropAt: WindowPos? = null
     private var dragging = false
     private var slideAnim: ValueAnimator? = null
+    private var pixelTuck = PixelTuck.AUTO
+    private var pixelTucked = false
+    private var tuckGen = 0
+    private var tuckAnimating = false
     private var lastVisibility = Visibility.HIDDEN
     private var lastWhy = ""
 
@@ -233,6 +253,7 @@ internal object PetOverlay {
         machine.enabled = prefs.getBoolean(K_ENABLED, true)
         machine.alwaysShow = prefs.getBoolean(K_ALWAYS, true)
         machine.snoozedUntil = prefs.getLong(K_SNOOZE, 0L)
+        pixelTuck = PixelTuck.fromWire(prefs.getString(K_TUCK, null))
         dock = Dock(
             if (prefs.getString(K_SIDE, null) == "left") Side.LEFT else Side.RIGHT,
             prefs.getFloat(K_Y, Dock.DEFAULT.yFraction),
@@ -456,6 +477,18 @@ internal object PetOverlay {
         return status()
     }
 
+    /** How the pixel pet tucks: never, after 30 s idle, or on edge drop. */
+    fun setTuck(mode: String?): Map<String, Any?> {
+        val next = PixelTuck.fromWire(mode)
+        if (next != pixelTuck) {
+            pixelTuck = next
+            prefs.edit().putString(K_TUCK, next.wire).apply()
+            if (next == PixelTuck.NEVER) untuckPixel(animated = true)
+            evaluate()
+        }
+        return status()
+    }
+
     /** Status after a real check: adds (and removes) an invisible window unless the pet's own proves it. */
     fun permissionStatus(): Map<String, Any?> {
         refreshCanDraw()
@@ -477,6 +510,7 @@ internal object PetOverlay {
             "canDraw" to canDraw,
             "accessibility" to a11y,
             "snoozed" to machine.snoozed(now()),
+            "tuck" to pixelTuck.wire,
             "showing" to (petView?.isAttachedToWindow == true && !capture.inFlight),
             "sdk" to Build.VERSION.SDK_INT,
             "manufacturer" to Build.MANUFACTURER,
@@ -568,10 +602,12 @@ internal object PetOverlay {
                     if (companionAllowed()) startCompanion() else stopCompanion()
                     retarget()
                     companionView?.freeze(dimmed)
-                    if (dimmed || !systemShown || companionView != null) stopLoop() else startLoop()
+                    if (dimmed || !systemShown || companionView != null || pixelTucked) stopLoop() else startLoop()
                     val bubble = if (d.bubble?.ask != null || answerState.bubbleId != null) d.bubble else
                         companionBubble?.takeIf { it.untilMs > t } ?: companionWords(d.bubble)
                     tuck(bubble, t)
+                    if (bubble != null && pixelTucked && !dragging) untuckPixel(animated = false)
+                    autoTuckPixel(t, bubble)
                     showBubble(bubble)
                     if (returnAsk) {
                         returnAsk = false
@@ -1015,7 +1051,7 @@ internal object PetOverlay {
      */
     private fun fitFrame() {
         val v = petView ?: return
-        if (v.companionGeometry != null) return
+        if (v.companionGeometry != null || pixelTucked || v.isSliver) return
         val p = petParams ?: return
         val l = loaded ?: return
         if (!alive(petTicket)) return
@@ -1146,6 +1182,10 @@ internal object PetOverlay {
         if (initialized) app.getSystemService(NotificationManager::class.java)?.cancel(NOTICE_ID)
         slideAnim?.cancel()
         slideAnim = null
+        tuckGen++
+        tuckAnimating = false
+        petView?.animate()?.cancel()
+        pixelTucked = false
         dismissMenu()
         removeAsk()
         removeBubble()
@@ -1269,6 +1309,7 @@ internal object PetOverlay {
             dismissMenu()
             removeBubble()
         }
+        if (pixelTucked || v.isSliver) return
         val alpha = if (on) OverlayMachine.DIM_ALPHA else 1f
         if (animationsOn()) v.animate().alpha(alpha).setDuration(if (on) 400 else 150).setInterpolator(easing).start() else v.alpha = alpha
     }
@@ -1379,8 +1420,13 @@ internal object PetOverlay {
                 putAway()
                 tucking.tucked = true
             }
+            val pv = v
+            val wantPixelTuck = pv.companionGeometry == null && !companionResident &&
+                (pixelTuck == PixelTuck.DROP || abs(velocityX) >= EdgeSnap.FLING_PX_PER_S)
             prefs.edit().putString(K_SIDE, if (dock.side == Side.LEFT) "left" else "right").putFloat(K_Y, dock.yFraction).apply()
-            slide(v, p, dockedRest(v, area)) { evaluate() }
+            slide(v, p, dockedRest(v, area)) {
+                if (wantPixelTuck) tuckPixel(animated = true) else evaluate()
+            }
         }
 
         override fun onDragCancel() {
@@ -1397,6 +1443,10 @@ internal object PetOverlay {
         override fun onPoke(leftHalf: Boolean, x: Float, y: Float) {
             if (!alive(ticket)) return
             machine.onTouch(now())
+            if (pixelTucked) {
+                untuckPixel(animated = true)
+                return
+            }
             // Tucked away, a tap only brings her back out (evaluate slides her).
             if (tucking.tucked) {
                 tucking.letGo()
@@ -1418,6 +1468,10 @@ internal object PetOverlay {
         override fun onTap(leftHalf: Boolean) {
             if (!alive(ticket)) return
             machine.onTouch(now())
+            if (pixelTucked) {
+                untuckPixel(animated = true)
+                return
+            }
             if (dimmed) evaluate()
             dismissMenu()
             prefs.edit().putInt(K_TAP_HINTS, TAP_HINTS).apply()
@@ -1437,6 +1491,7 @@ internal object PetOverlay {
         override fun onLongPress(rawX: Float?, rawY: Float?) {
             if (!alive(ticket)) return
             machine.onTouch(now())
+            if (pixelTucked) untuckPixel(animated = false)
             // The fan blooms around where she is: out from the edge first.
             petView?.let { v -> petParams?.let { untuckNow(v, it) } }
             if (dimmed) evaluate()
@@ -1511,6 +1566,152 @@ internal object PetOverlay {
         }
     }
 
+    // ---- 像素宠物贴边收起 ----------------------------------------------------------------
+
+    /** A slim edge handle: symmetric left/right against [SafeArea], exactly [SLIVER_EDGE_DP] from either edge. */
+    private fun applySliverLayout(v: PetView, p: WindowManager.LayoutParams, area: SafeArea = safeArea()) {
+        val ctx = v.context
+        val w = ctx.dp(SLIVER_W_DP)
+        val h = ctx.dp(SLIVER_H_DP)
+        val pillW = ctx.dp(SLIVER_PILL_W_DP)
+        val pillH = ctx.dp(SLIVER_PILL_H_DP)
+        val inset = ctx.dp(SLIVER_EDGE_DP)
+        val side = dock.side
+        val x = if (side == Side.LEFT) area.left + inset else area.screenW - area.right - w - inset
+        // Keep the handle centred where the docked pet rests; clamp to the safe area.
+        val petRest = EdgeSnap.position(dock, v.reach, area, edge(ctx))
+        val centreY = petRest.y + v.reach.height / 2
+        val minY = area.top + edge(ctx)
+        val maxY = area.screenH - area.bottom - edge(ctx) - h
+        val y = (centreY - h / 2).coerceIn(minY, maxOf(minY, maxY))
+        v.setSliver(side, w, h, pillW, pillH)
+        p.width = w
+        p.height = h
+        p.x = x
+        p.y = y
+        update(v, p)
+    }
+
+    /** Puts the pet window back on its docked rest position, sized to the current frame. */
+    private fun restorePetLayout(v: PetView, p: WindowManager.LayoutParams, area: SafeArea = safeArea()) {
+        v.clearSliver()
+        val l = loaded
+        val next = l?.frames?.frameFor(v.shown, false, v.fadingFrom)
+            ?: FramePx(0, 0, v.pixelWidth, v.pixelHeight)
+        v.setFrame(next)
+        p.width = next.width
+        p.height = next.height
+        placeRest(v, p, EdgeSnap.position(dock, v.reach, area, edge(v.context)))
+        update(v, p)
+    }
+
+    /** Auto mode: tuck after [TUCK_AFTER_MS] with nothing going on. */
+    private fun autoTuckPixel(t: Long, bubble: PetBubble?) {
+        val v = petView ?: return
+        if (pixelTuck != PixelTuck.AUTO || pixelTucked || tuckAnimating) return
+        if (v.companionGeometry != null || companionResident) return
+        if (dragging || slideAnim != null || askView != null || menuView != null || bubble != null || returnAsk) return
+        if (machine.last?.active == true || orbRun?.running == true) return
+        val last = maxOf(machine.lastCallAt, machine.lastActiveAt)
+        if (t >= last + TUCK_AFTER_MS) tuckPixel(animated = true)
+    }
+
+    /** Folds the pixel pet into its slim edge handle. */
+    private fun tuckPixel(animated: Boolean) {
+        val v = petView ?: return
+        val p = petParams ?: return
+        if (pixelTucked || v.companionGeometry != null || companionResident) return
+        val ticket = windowTickets[v]
+        if (!alive(ticket)) return
+        slideAnim?.cancel()
+        slideAnim = null
+        pixelTucked = true
+        val gen = ++tuckGen
+        v.animate().cancel()
+        if (!animated || !animationsOn()) {
+            tuckAnimating = false
+            applySliverLayout(v, p)
+            v.alpha = 1f
+            v.scaleX = 1f
+            v.scaleY = 1f
+            stopLoop()
+            return
+        }
+        tuckAnimating = true
+        val side = dock.side
+        v.pivotX = if (side == Side.LEFT) 0f else v.width.toFloat()
+        v.pivotY = v.height / 2f
+        v.animate().alpha(0f).scaleX(0.45f).scaleY(0.8f)
+            .setDuration(170).setInterpolator(easing)
+            .withEndAction {
+                if (gen != tuckGen || !alive(ticket)) return@withEndAction
+                applySliverLayout(v, p)
+                v.alpha = 0f
+                v.scaleX = 0.8f
+                v.scaleY = 0.85f
+                v.pivotX = if (side == Side.LEFT) 0f else v.width.toFloat()
+                v.pivotY = v.height / 2f
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(220).setInterpolator(easing)
+                    .withEndAction {
+                        if (gen == tuckGen) {
+                            tuckAnimating = false
+                            stopLoop()
+                        }
+                    }
+                    .start()
+            }
+            .start()
+    }
+
+    /** Unfolds the edge handle back into the pet. */
+    private fun untuckPixel(animated: Boolean) {
+        val v = petView ?: return
+        val p = petParams ?: return
+        if (!pixelTucked && !v.isSliver) return
+        val ticket = windowTickets[v]
+        pixelTucked = false
+        val gen = ++tuckGen
+        v.animate().cancel()
+        if (!alive(ticket)) return
+        if (!animated || !animationsOn()) {
+            tuckAnimating = false
+            restorePetLayout(v, p)
+            v.alpha = if (dimmed) OverlayMachine.DIM_ALPHA else 1f
+            v.scaleX = 1f
+            v.scaleY = 1f
+            redraw()
+            return
+        }
+        tuckAnimating = true
+        val side = dock.side
+        v.pivotX = if (side == Side.LEFT) 0f else v.width.toFloat()
+        v.pivotY = v.height / 2f
+        v.animate().alpha(0f).scaleX(0.75f).scaleY(0.85f)
+            .setDuration(130).setInterpolator(easing)
+            .withEndAction {
+                if (gen != tuckGen || !alive(ticket)) return@withEndAction
+                restorePetLayout(v, p)
+                v.alpha = 0f
+                v.scaleX = 0.85f
+                v.scaleY = 0.9f
+                v.pivotX = v.width / 2f
+                v.pivotY = v.height.toFloat()
+                v.animate().alpha(if (dimmed) OverlayMachine.DIM_ALPHA else 1f)
+                    .scaleX(1f).scaleY(1f)
+                    .setDuration(200).setInterpolator(easing)
+                    .withEndAction {
+                        if (gen == tuckGen) {
+                            tuckAnimating = false
+                            redraw()
+                            if (!dimmed && systemShown) startLoop()
+                        }
+                    }
+                    .start()
+            }
+            .start()
+    }
+
     // ---- 「×」 target ----------------------------------------------------------------------------
 
     private fun addTarget(ctx: Context, w: WindowManager) {
@@ -1561,6 +1762,7 @@ internal object PetOverlay {
     // ---- bubble ---------------------------------------------------------------------------------
 
     private fun showBubble(b: PetBubble?) {
+        if (b != null && pixelTucked && !dragging) untuckPixel(animated = false)
         if (b == null || dragging || dimmed || slideAnim != null || menuView != null || closingMenu != null || capture.inFlight) {
             removeBubble()
             return
@@ -2044,6 +2246,7 @@ internal object PetOverlay {
      */
     private fun showAsk(fresh: Boolean, companion: Boolean = companionResident && !fresh && !askOrb, orb: Boolean = false) {
         if (capture.inFlight || !interactive() || (companion && !companionResident)) return
+        if (pixelTucked) untuckPixel(animated = false)
         removeAsk()
         val ctx = hostContext ?: return
         val pv = petView ?: return

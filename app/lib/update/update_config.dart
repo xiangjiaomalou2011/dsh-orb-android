@@ -16,15 +16,15 @@
 ///   replaces the public GitHub accelerator list (empty string = none).
 library;
 
-/// Repository identifier for DSH Orb releases.
-const updateRepo = 'mini-yifan/dsh-orb-android';
+/// Repository identifier for DSH Orb Sliver releases.
+const updateRepo = 'xiangjiaomalou2011/dsh-orb-sliver';
 
 /// `releases/latest` of the REST API (disabled by default for DSH Orb; updates
-/// come from [updateDownloadOrigin]).
+/// come from the GitHub release manifest).
 final githubLatestApi = Uri.parse('https://api.github.com/repos/$updateRepo/releases/latest');
 
 /// The download / release landing page opened in the browser.
-final githubReleasesPage = Uri.parse('https://www.dshorb.top/');
+final githubReleasesPage = Uri.parse('https://github.com/$updateRepo/releases');
 
 /// A file attached to the latest release.
 Uri githubLatestAsset(String name) => Uri.parse('https://github.com/$updateRepo/releases/latest/download/$name');
@@ -36,12 +36,9 @@ Uri githubReleaseAsset(String tag, String name) =>
 /// Optional channel host for DSH Orb.
 const updateMirrorOrigin = 'https://dshorb.top';
 
-/// DSH Orb's update origin: `/update.json` and `/download/<version>/<file>`.
-/// Hosted on an Aliyun OSS bucket: the dshorb.top deployment is not ICP-filed,
-/// so direct HTTPS to it is reset on some networks, while the OSS endpoint is
-/// reachable and does not require filing. APKs are stored with a `.bin`
-/// extension because OSS refuses to serve `.apk` from a default endpoint.
-const updateDownloadOrigin = 'https://dsh-orb-release.oss-cn-beijing.aliyuncs.com/app';
+/// DSH Orb Sliver has no self-hosted mirror: updates come from this fork's
+/// GitHub Releases.
+const updateDownloadOrigin = '';
 
 /// The beta channel: `<origin>/beta/update.json` and `<origin>/beta/<version>/<file>`,
 /// both behind `Authorization: Bearer <token>`. The token is compiled into beta
@@ -182,9 +179,8 @@ UpdateSources buildUpdateSources({
     channel: UpdateChannel.tryCreate(token: channelToken, origin: channelOrigin),
     feed: feedUrl.isEmpty ? null : Uri.tryParse(feedUrl),
     useGithubApi: useGithubApi,
-    // Accelerators first: their downloads are not billed, while the OSS copy
-    // (own) costs egress and only exists as the last-resort fallback.
-    mirrors: [...public, ?own],
+    // GitHub itself first (this fork's releases), then public accelerators.
+    mirrors: [UpdateMirror.github, ...public, ?own],
   );
 }
 
