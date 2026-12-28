@@ -58,7 +58,7 @@ jobs:
             keytool -genkeypair -keystore app/android/sliver.keystore -alias sliver -keyalg RSA -keysize 2048 -validity 10000 -storepass sliverpass -keypass sliverpass -dname "CN=DSH Orb Sliver, O=Open Source, C=CN"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add app/android/sliver.keystore
+            git add -f app/android/sliver.keystore
             git commit -m "chore: add fork update signing key [skip ci]"
             git push origin HEAD:main
           fi
