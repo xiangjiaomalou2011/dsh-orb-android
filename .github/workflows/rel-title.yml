@@ -1,0 +1,34 @@
+name: rel-title
+
+on:
+  push:
+    branches: [build/pixel-tuck-edge]
+
+permissions:
+  contents: write
+
+jobs:
+  title:
+    if: contains(github.event.head_commit.message, '[rel-edit]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh release edit pixel-tuck-build \
+            --title "DSH Orb 测试包（贴边收成竖线）· 基于 mini-yifan 的 DSH Orb" \
+            --notes "### 原作者
+
+本包由个人 fork 二次编译，原作是 **mini-yifan** 的 DSH Orb，版权与功劳都属于原作者：
+
+- 原作者：mini-yifan
+- 原项目：https://github.com/mini-yifan/dsh-orb-android
+
+本仓库是个人 fork，不是官方版本，与原作者无隶属关系，也不代表原作者的意见。功能与更新请以原项目为准。
+
+### 本包改动
+
+悬浮宠物拖到屏幕最左或最右松手后，收成一条竖线；点一下竖线即可唤出。
+
+并排安装（包名 top.dshorb.app.test），不覆盖、不影响官方版。安装前卸载旧测试包。"
