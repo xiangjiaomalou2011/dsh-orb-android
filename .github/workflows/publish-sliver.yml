@@ -1,0 +1,58 @@
+name: Publish Sliver Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run with the dsh-orb-sliver-arm64 artifact
+        required: true
+        default: '52296619586'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.run_id }}" -n dsh-orb-sliver-arm64 -D dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
+          apk="dist/app-arm64-release.apk"
+          mv "$apk" "dist/dsh-go-$version-arm64.apk"
+          size=$(stat -c%s "dist/dsh-go-$version-arm64.apk")
+          sha=$(sha256sum "dist/dsh-go-$version-arm64.apk" | awk '{print $1}')
+          printf '%s  %s\n' "$sha" "dsh-go-$version-arm64.apk" > dist/SHA256SUMS
+          VERSION="$version" SIZE="$size" SHA="$sha" python3 - <<'PY'
+          import json, os
+          v = os.environ['VERSION']
+          doc = {
+              'schema': 1,
+              'version': v,
+              'tag': f'v{v}',
+              'title': f'DSH Orb Sliver {v}',
+              'notes': 'DSH Orb Sliver: edge-tucking floating pet with symmetric left/right docking and smooth expand/collapse.',
+              'assets': {
+                  'arm64': {
+                      'name': f'dsh-go-{v}-arm64.apk',
+                      'size': int(os.environ['SIZE']),
+                      'sha256': os.environ['SHA'],
+                  },
+              },
+          }
+          with open('dist/update.json', 'w', encoding='utf-8') as f:
+              json.dump(doc, f, ensure_ascii=False, indent=2)
+          PY
+          gh release create "v$version" "dist/dsh-go-$version-arm64.apk" dist/update.json dist/SHA256SUMS \
+            --title "DSH Orb Sliver $version" \
+            --notes "开源 Fork：悬浮宠物贴边收起成细条，左右贴边对称，展开/收起平滑动画。"
